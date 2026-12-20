@@ -16,34 +16,50 @@ module uart_tx (
     input        tick,     // 1 for one clock, 16 times per bit
     input        start,
     input  [7:0] data,
+    input  par_en,     // 1 = send a parity bit
+    input  par_even,   // 1 = even, 0 = 
     output       txd,
     output reg   busy
 );
 
-    reg [9:0] sh;          // whole frame, sh[0] is on the wire
+   // 2. the frame can now be 11 bits
+    reg [10:0] sh;
+    reg [3:0]  last;   // number of the final bit: 9 or 10
     reg [3:0] tick_cnt;    // 0..15: ticks spent on this bit
     reg [3:0] count;       // 0..9: which bit we are on
+
+    // 3. the parity bit
+wire parity = (par_even)? ^data : ~^data ;  // TODO: even or odd, depending on par_even
 
     // TODO 1: connect txd to the right bit of sh
     assign txd=sh[0];
     always @(posedge clk) begin
         if(rst) begin
+            last <= 4'd9;
             sh<=10'd1;
             busy<=1'd0;
             tick_cnt<=1'd0;
             count<=1'd0;
         end 
-        else if (start) begin
-
-            sh[0]<=1'd0;
-            sh[8:1]<=data;
-            sh[9]<=1'd1;
+        else if (start && !busy) begin
+            last<=4'd9;
+            // sh[0]<=1'd0;
+            if(par_en) begin
+                last<=4'd10;
+                sh <={1'd1,parity, data, ~start};
+            end
+            else  begin
+                last<=4'd9;
+                sh <={2'b11, data, ~start};
+            end
+            
             busy<=1'd1;
+            
 
         end else if (busy && tick) begin
             if(tick_cnt==4'd15) begin
                 tick_cnt<=4'd0;
-                if(count==4'd9) begin
+                if(count==last) begin
                     //no need to shift
                     count<=4'd0;
                     busy<=1'd0;
